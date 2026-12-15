@@ -1,0 +1,195 @@
+name: Deploy PWAs
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target GitHub Environment
+        type: choice
+        required: true
+        default: staging
+        options:
+          - staging
+          - production
+      app:
+        description: App slug under apps/ (or "all")
+        type: string
+        required: true
+        default: all
+
+permissions:
+  contents: read
+  deployments: write
+
+jobs:
+  discover:
+    name: Discover PWAs to deploy
+    runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.select.outputs.apps }}
+      target_env: ${{ steps.select.outputs.target_env }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Select apps for deployment
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_ENV: ${{ inputs.environment }}
+          INPUT_APP: ${{ inputs.app }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            TARGET_ENV="${INPUT_ENV:-staging}"
+          else
+            TARGET_ENV="production"
+          fi
+          echo "target_env=${TARGET_ENV}" >> "$GITHUB_OUTPUT"
+
+          ALL_APPS=()
+          for dir in apps/*/; do
+            [[ -d "$dir" ]] || continue
+            ALL_APPS+=("$(basename "$dir")")
+          done
+
+          if [[ ${#ALL_APPS[@]} -eq 0 ]]; then
+            echo "apps=[]" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            if [[ -z "$INPUT_APP" || "$INPUT_APP" == "all" ]]; then
+              APPS_JSON="$(printf '%s\n' "${ALL_APPS[@]}" | jq -R . | jq -sc .)"
+            elif [[ -d "apps/${INPUT_APP}" ]]; then
+              APPS_JSON="$(jq -nc --arg a "$INPUT_APP" '[$a]')"
+            else
+              echo "Error: apps/${INPUT_APP} does not exist." >&2
+              exit 1
+            fi
+            echo "apps=${APPS_JSON}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # On push to main, deploy all apps on initial commit or shared infra changes;
+          # otherwise deploy only changed apps.
+          if ! git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            APPS_JSON="$(printf '%s\n' "${ALL_APPS[@]}" | jq -R . | jq -sc .)"
+            echo "apps=${APPS_JSON}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CHANGED_FILES="$(git diff --name-only HEAD~1 HEAD)"
+          if echo "$CHANGED_FILES" | grep -Eq '^(packages/|scripts/|package\.json|package-lock\.json|tsconfig\.base\.json|env\.schema\.json|\.github/workflows/deploy\.yml)'; then
+            APPS_JSON="$(printf '%s\n' "${ALL_APPS[@]}" | jq -R . | jq -sc .)"
+            echo "apps=${APPS_JSON}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CHANGED_APPS=()
+          while IFS= read -r app_slug; do
+            [[ -n "$app_slug" && -d "apps/${app_slug}" ]] && CHANGED_APPS+=("$app_slug")
+          done < <(echo "$CHANGED_FILES" | sed -n 's|^apps/\([^/]*\)/.*|\1|p' | sort -u)
+
+          if [[ ${#CHANGED_APPS[@]} -eq 0 ]]; then
+            echo "apps=[]" >> "$GITHUB_OUTPUT"
+          else
+            APPS_JSON="$(printf '%s\n' "${CHANGED_APPS[@]}" | jq -R . | jq -sc .)"
+            echo "apps=${APPS_JSON}" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    name: Deploy ${{ matrix.app }} (${{ needs.discover.outputs.target_env }})
+    needs: discover
+    if: ${{ needs.discover.outputs.apps != '[]' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJson(needs.discover.outputs.apps) }}
+    concurrency:
+      group: deploy-${{ needs.discover.outputs.target_env }}-${{ matrix.app }}
+      cancel-in-progress: false
+    environment:
+      name: ${{ needs.discover.outputs.target_env }}
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - name: Check Cloudflare Environment Credentials
+        id: check
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          EVENT_NAME: ${{ github.event_name }}
+          TARGET_ENV: ${{ needs.discover.outputs.target_env }}
+        run: |
+          if [[ -z "$CF_TOKEN" || -z "$CF_ACCOUNT" ]]; then
+            {
+              echo "### Cloudflare credentials not configured yet for \`${TARGET_ENV}\`"
+              echo ""
+              echo "Add \`CLOUDFLARE_API_TOKEN\` and \`CLOUDFLARE_ACCOUNT_ID\` to the **\`${TARGET_ENV}\`** GitHub Environment:"
+              echo ""
+              echo "\`\`\`bash"
+              echo "cp .env.example .env.${TARGET_ENV}"
+              echo "# fill in CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, APP_SIGNING_SECRET"
+              echo "./scripts/gh-env-sync.sh ${TARGET_ENV} .env.${TARGET_ENV}"
+              echo "\`\`\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+
+            if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+              echo "Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID in '${TARGET_ENV}' GitHub Environment." >&2
+              exit 1
+            fi
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.check.outputs.skip != 'true'
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        if: steps.check.outputs.skip != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        if: steps.check.outputs.skip != 'true'
+        run: npm ci
+
+      - name: Build and deploy ${{ matrix.app }} to Cloudflare Workers
+        id: deploy
+        if: steps.check.outputs.skip != 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GH_ENV_VARS: ${{ toJSON(vars) }}
+          APP_SIGNING_SECRET: ${{ secrets.APP_SIGNING_SECRET }}
+          APP_SECRETS_JSON: ${{ secrets.APP_SECRETS_JSON }}
+        run: |
+          node scripts/deploy-app.mjs \
+            --app "${{ matrix.app }}" \
+            --env "${{ needs.discover.outputs.target_env }}"
+
+      - name: Write deployment summary
+        if: steps.check.outputs.skip != 'true'
+        env:
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
+          WORKER_NAME: ${{ steps.deploy.outputs.worker_name }}
+          TARGET_ENV: ${{ needs.discover.outputs.target_env }}
+        run: |
+          {
+            echo "### Deployed \`${{ matrix.app }}\` to \`${TARGET_ENV}\`"
+            echo ""
+            echo "- **Worker:** \`${WORKER_NAME}\`"
+            if [[ -n "$DEPLOY_URL" ]]; then
+              echo "- **URL:** ${DEPLOY_URL}"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

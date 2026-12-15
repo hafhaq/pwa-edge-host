@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>Pulse — Offline Mobile Field Notes</title>
+    <meta
+      name="description"
+      content="Offline-first mobile Progressive Web App with instant edge stamping on free-forever Cloudflare Workers."
+    />
+    <meta name="theme-color" content="#C84B31" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Pulse" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="app-header">
+        <div class="brand">
+          <img
+            src="/icons/icon-192.png"
+            alt="Pulse app icon"
+            class="brand-icon"
+            width="32"
+            height="32"
+          />
+          <div class="brand-copy">
+            <h1>Pulse</h1>
+            <p class="brand-subtitle" id="header-org-label">Field Notes</p>
+          </div>
+        </div>
+        <div class="status-group">
+          <span class="status-indicator" id="network-pill" data-online="true">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="network-label">Online</span>
+          </span>
+        </div>
+      </header>
+
+      <div class="update-banner" id="update-banner" hidden>
+        <span>A newer version is ready.</span>
+        <button type="button" class="btn btn-compact" id="apply-update-btn">
+          Reload
+        </button>
+      </div>
+
+      <main class="app-main" id="app-main">
+        <!-- NOTES TAB -->
+        <section
+          class="tab-panel"
+          id="panel-notes"
+          role="tabpanel"
+          aria-labelledby="tab-notes"
+        >
+          <form class="composer" id="note-form">
+            <label class="sr-only" for="note-input">Capture a field note</label>
+            <textarea
+              id="note-input"
+              name="note"
+              rows="3"
+              maxlength="2000"
+              placeholder="Capture a quick note — stored locally even in Airplane Mode..."
+              required
+            ></textarea>
+            <div class="composer-footer">
+              <span class="char-count" id="char-count">0 / 2000</span>
+              <button type="submit" class="btn btn-primary" id="save-note-btn">
+                Save Note
+              </button>
+            </div>
+          </form>
+
+          <div class="feedback-bar" id="notes-feedback" hidden role="status"></div>
+
+          <div class="section-header">
+            <h2>Saved Locally</h2>
+            <span class="section-meta" id="notes-count-label">0 notes</span>
+          </div>
+
+          <ul class="notes-list" id="notes-list"></ul>
+
+          <div class="empty-state" id="notes-empty">
+            <p class="empty-title">No field notes yet</p>
+            <p class="empty-copy">
+              Write a note above to save it offline on this device. When connected,
+              tap <strong>Stamp at Edge</strong> to verify it with your Worker's
+              HMAC secret.
+            </p>
+          </div>
+        </section>
+
+        <!-- EDGE TAB -->
+        <section
+          class="tab-panel"
+          id="panel-edge"
+          role="tabpanel"
+          aria-labelledby="tab-edge"
+          hidden
+        >
+          <div class="panel-intro">
+            <h2>Edge Compute</h2>
+            <p>
+              Served globally on Cloudflare Workers Free (no credit card, no cold
+              sleep) with configuration sourced from GitHub Environments.
+            </p>
+          </div>
+
+          <div class="action-row">
+            <button type="button" class="btn btn-primary" id="ping-edge-btn">
+              Ping Edge
+            </button>
+            <span class="mono-meta" id="edge-latency-label">— ms</span>
+          </div>
+
+          <dl class="spec-list" id="edge-spec-list">
+            <div class="spec-row">
+              <dt>Worker Status</dt>
+              <dd id="edge-status-value">Checking...</dd>
+            </div>
+            <div class="spec-row">
+              <dt>Environment</dt>
+              <dd id="edge-env-value">—</dd>
+            </div>
+            <div class="spec-row">
+              <dt>Edge Location</dt>
+              <dd class="mono" id="edge-colo-value">—</dd>
+            </div>
+            <div class="spec-row">
+              <dt>Organization</dt>
+              <dd id="edge-org-value">—</dd>
+            </div>
+            <div class="spec-row">
+              <dt>Signing Secret</dt>
+              <dd id="edge-secret-value">—</dd>
+            </div>
+            <div class="spec-row">
+              <dt>Last Checked</dt>
+              <dd class="mono" id="edge-timestamp-value">—</dd>
+            </div>
+          </dl>
+        </section>
+
+        <!-- INSTALL TAB -->
+        <section
+          class="tab-panel"
+          id="panel-install"
+          role="tabpanel"
+          aria-labelledby="tab-install"
+          hidden
+        >
+          <div class="panel-intro">
+            <h2>Mobile Install</h2>
+            <p>
+              Install Pulse onto your iOS or Android home screen for full-screen
+              standalone launch and instant offline startup.
+            </p>
+          </div>
+
+          <div class="install-cta-box" id="native-install-box" hidden>
+            <div>
+              <p class="install-cta-title">Ready to install</p>
+              <p class="install-cta-copy">
+                Add Pulse directly to your device home screen.
+              </p>
+            </div>
+            <button type="button" class="btn btn-primary" id="install-app-btn">
+              Install App
+            </button>
+          </div>
+
+          <dl class="spec-list">
+            <div class="spec-row">
+              <dt>Launch Mode</dt>
+              <dd id="install-mode-value">Browser Tab</dd>
+            </div>
+            <div class="spec-row">
+              <dt>Service Worker</dt>
+              <dd id="sw-status-value">Registering...</dd>
+            </div>
+            <div class="spec-row">
+              <dt>Connectivity</dt>
+              <dd id="install-network-value">Online</dd>
+            </div>
+          </dl>
+
+          <div class="guide-block" id="ios-install-guide">
+            <h3>iPhone &amp; iPad (Safari)</h3>
+            <ol>
+              <li>Tap the <strong>Share</strong> icon in Safari's toolbar.</li>
+              <li>Scroll and select <strong>Add to Home Screen</strong>.</li>
+              <li>Open <strong>Pulse</strong> from your home screen.</li>
+            </ol>
+          </div>
+
+          <div class="guide-block" id="android-install-guide">
+            <h3>Android (Chrome / Edge)</h3>
+            <ol>
+              <li>Tap <strong>Install App</strong> above if prompted, or open browser menu.</li>
+              <li>Choose <strong>Install app</strong> / <strong>Add to Home screen</strong>.</li>
+            </ol>
+          </div>
+
+          <div class="action-row">
+            <button type="button" class="btn btn-secondary" id="check-update-btn">
+              Check for Updates
+            </button>
+            <span class="mono-meta" id="update-check-label"></span>
+          </div>
+        </section>
+      </main>
+
+      <nav class="tab-bar" aria-label="Primary navigation">
+        <button
+          type="button"
+          class="tab-button is-active"
+          id="tab-notes"
+          role="tab"
+          aria-selected="true"
+          aria-controls="panel-notes"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+          </svg>
+          <span>Notes</span>
+        </button>
+
+        <button
+          type="button"
+          class="tab-button"
+          id="tab-edge"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-edge"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 12h4l3-7 6 14 3-7h4" />
+          </svg>
+          <span>Edge</span>
+        </button>
+
+        <button
+          type="button"
+          class="tab-button"
+          id="tab-install"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-install"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12" />
+            <path d="m7 10 5 5 5-5" />
+            <path d="M5 21h14" />
+          </svg>
+          <span>Install</span>
+        </button>
+      </nav>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
