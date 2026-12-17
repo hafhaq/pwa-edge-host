@@ -35,6 +35,13 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('message', (event) => {
+  const trustedOrigin = self.location.origin;
+  const messageOrigin = event.origin || '';
+
+  if (messageOrigin && messageOrigin !== trustedOrigin) {
+    return;
+  }
+
   if (event.data && event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
   }
