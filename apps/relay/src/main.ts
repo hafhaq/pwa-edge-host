@@ -166,6 +166,39 @@ function base64ToUint8(b64: string): Uint8Array {
   return bytes;
 }
 
+const SAFE_PREVIEW_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+const SAFE_AUDIO_MIMES = new Set(['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/mpeg', 'audio/wav']);
+
+function toSafeBlobUrl(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'blob:' ? parsed.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function decodeSafeAudioDataUrl(
+  rawDataUrl: string,
+  rawMime: string,
+): { blob: Blob; url: string; mime: string } | null {
+  const match = /^data:(audio\/[a-z0-9.+-]+)(?:;[^,]*)?;base64,([A-Za-z0-9+/=\s]+)$/i.exec(
+    rawDataUrl.trim(),
+  );
+  if (!match) {
+    return null;
+  }
+  const baseMime = (rawMime.split(';')[0] || match[1] || 'audio/webm').trim().toLowerCase();
+  const safeMime = SAFE_AUDIO_MIMES.has(baseMime) ? baseMime : 'audio/webm';
+  try {
+    const bytes = base64ToUint8(match[2]!.replace(/\s+/g, ''));
+    const blob = new Blob([bytes as BlobPart], { type: safeMime });
+    return { blob, url: URL.createObjectURL(blob), mime: safeMime };
+  } catch {
+    return null;
+  }
+}
+
 const WS_FILE_CHUNK_BYTES = 64 * 1024;
 const MAX_WS_RELAY_FILE_BYTES = 25 * 1024 * 1024; // 25 MB chunked relay over DO WebSocket
 
@@ -394,26 +427,31 @@ function renderFeed(): void {
     nameEl.textContent = file.name;
     card.appendChild(nameEl);
 
-    if (file.mime.startsWith('image/')) {
+    const safeUrl = toSafeBlobUrl(file.url);
+    const normalizedMime = file.mime.split(';')[0]?.trim().toLowerCase() ?? '';
+
+    if (safeUrl && SAFE_PREVIEW_IMAGE_MIMES.has(normalizedMime)) {
       const img = document.createElement('img');
       img.className = 'file-preview-img';
-      img.src = file.url;
+      img.src = safeUrl;
       img.alt = file.name;
       card.appendChild(img);
-    } else if (file.mime.startsWith('audio/')) {
+    } else if (safeUrl && SAFE_AUDIO_MIMES.has(normalizedMime)) {
       const audio = document.createElement('audio');
       audio.controls = true;
-      audio.src = file.url;
+      audio.src = safeUrl;
       audio.style.width = '100%';
       card.appendChild(audio);
     }
 
-    const dl = document.createElement('a');
-    dl.className = 'file-download-link';
-    dl.href = file.url;
-    dl.download = file.name;
-    dl.textContent = 'Save File';
-    card.appendChild(dl);
+    if (safeUrl) {
+      const dl = document.createElement('a');
+      dl.className = 'file-download-link';
+      dl.href = safeUrl;
+      dl.download = file.name;
+      dl.textContent = 'Save File';
+      card.appendChild(dl);
+    }
 
     feedEl.appendChild(card);
   }
@@ -537,18 +575,23 @@ function connectRoom(code: string): void {
       } else if (msg.type === 'voice_relay' && msg.voice && typeof msg.voice === 'object') {
         const v = msg.voice as Record<string, unknown>;
         const dataUrl = typeof v.dataUrl === 'string' ? v.dataUrl : '';
-        if (dataUrl) {
+        const decoded = decodeSafeAudioDataUrl(
+          dataUrl,
+          typeof v.mime === 'string' ? v.mime : 'audio/webm',
+        );
+        if (decoded) {
           // Auto-play incoming walkie-talkie voice immediately + show playable card.
-          const player = new Audio(dataUrl);
+          const player = new Audio(decoded.url);
           void player.play().catch(() => {});
           sharedFiles.push({
             id: typeof v.id === 'string' ? v.id : crypto.randomUUID(),
             fromId: typeof msg.from === 'string' ? msg.from : 'peer',
             fromName: typeof msg.fromName === 'string' ? `${msg.fromName} · Walkie-Talkie` : 'Peer · Walkie-Talkie',
             name: `Voice clip (${Math.max(1, Math.round((Number(v.durationMs) || 1000) / 1000))}s)`,
-            size: Math.round((dataUrl.length * 3) / 4),
-            mime: typeof v.mime === 'string' ? v.mime : 'audio/webm',
-            url: dataUrl,
+            size: decoded.blob.size,
+            mime: decoded.mime,
+            blob: decoded.blob,
+            url: decoded.url,
             receivedAt: new Date().toISOString(),
           });
           renderFeed();
