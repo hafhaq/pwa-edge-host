@@ -19,7 +19,8 @@
     "verify:pwa": "node scripts/verify-pwa.mjs",
     "new:app": "node scripts/new-app.mjs",
     "dev:pulse": "npm run dev --workspace=@pwa-edge-host/pulse",
-    "dev:lens": "npm run dev --workspace=@pwa-edge-host/lens"
+    "dev:lens": "npm run dev --workspace=@pwa-edge-host/lens",
+    "dev:relay": "npm run dev --workspace=@pwa-edge-host/relay"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261214.1",

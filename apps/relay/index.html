@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#090d16" />
+    <meta name="description" content="Sub-second live walkie-talkie interpreter on Cloudflare Edge." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Relay" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="192x192" href="/icons/icon-192.png" />
+    <title>Relay — Live Edge Interpreter</title>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="app-header">
+        <div class="brand">
+          <img class="brand-icon" src="/icons/icon-192.png" alt="Relay icon" width="32" height="32" />
+          <div class="brand-text">
+            <h1>Relay</h1>
+            <p class="subtitle" id="edge-meta">Connecting to nearest edge…</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button id="room-pill" class="room-pill" type="button" title="Share room QR code">
+            <span class="live-dot" id="live-dot"></span>
+            <span id="room-code-label">------</span>
+          </button>
+          <button id="share-btn" class="icon-btn" type="button" aria-label="Share room">
+            QR
+          </button>
+        </div>
+      </header>
+
+      <section class="lang-strip" aria-label="Language controls">
+        <label class="lang-field">
+          <span>I speak</span>
+          <select id="my-lang"></select>
+        </label>
+        <label class="lang-field">
+          <span>Also translate to</span>
+          <select id="solo-target-lang"></select>
+        </label>
+        <button id="tts-toggle" class="chip-toggle active" type="button" aria-pressed="true">
+          Auto-Speak
+        </button>
+      </section>
+
+      <div class="peers-bar" id="peers-bar">
+        <span id="peers-summary">Waiting for room…</span>
+        <div class="peers-actions">
+          <button id="join-other-btn" class="text-btn" type="button">Join code</button>
+          <button id="clear-btn" class="text-btn" type="button">Clear</button>
+        </div>
+      </div>
+
+      <section class="p2p-bar" aria-label="Live WebRTC P2P controls">
+        <button id="voice-p2p-btn" class="p2p-btn" type="button">Live Voice</button>
+        <button id="screen-p2p-btn" class="p2p-btn" type="button">Screen</button>
+        <button id="file-p2p-btn" class="p2p-btn" type="button">Send File</button>
+        <button id="p2p-status" class="p2p-status mono" type="button" title="WebRTC diagnostics">P2P 0</button>
+        <input id="p2p-file-input" type="file" hidden />
+      </section>
+
+      <section class="video-stage" id="video-stage" hidden>
+        <div class="video-stage-head">
+          <span id="video-stage-label" class="mono">Live Stream</span>
+          <button id="video-close-btn" class="text-btn" type="button">Hide</button>
+        </div>
+        <video id="remote-video" class="remote-video" playsinline autoplay muted controls></video>
+      </section>
+
+      <div class="transfer-bar" id="transfer-bar" hidden>
+        <span id="transfer-label">Transferring…</span>
+        <div class="transfer-track"><div id="transfer-fill" class="transfer-fill"></div></div>
+      </div>
+
+      <main class="feed" id="feed" aria-live="polite">
+        <div class="empty-state" id="empty-state">
+          <div class="empty-badge">EDGE AI + WEBSOCKETS</div>
+          <h2>Hold to talk. Instant translation.</h2>
+          <p>
+            Tap <strong>QR</strong> above so someone across the table can scan your screen and join
+            this room in their own language — or test solo right now using the button below.
+          </p>
+        </div>
+      </main>
+
+      <div class="speaking-banner" id="speaking-banner" hidden></div>
+      <div class="error-banner" id="error-banner" hidden></div>
+
+      <footer class="ptt-dock">
+        <form id="text-form" class="text-form" hidden>
+          <input
+            id="text-input"
+            type="text"
+            placeholder="Type a phrase to translate live…"
+            autocomplete="off"
+            maxlength="500"
+          />
+          <button type="submit" class="send-btn">Send</button>
+        </form>
+
+        <div class="ptt-row">
+          <button id="mode-toggle" class="side-btn" type="button" title="Switch between voice and keyboard">
+            Type
+          </button>
+
+          <button id="ptt-btn" class="ptt-btn" type="button" aria-label="Hold to talk">
+            <span class="ptt-ring"></span>
+            <span class="ptt-label" id="ptt-label">HOLD TO TALK</span>
+            <span class="ptt-sub" id="ptt-sub">Whisper + Llama Edge</span>
+          </button>
+
+          <button id="new-room-btn" class="side-btn" type="button" title="Create a fresh room">
+            New
+          </button>
+        </div>
+      </footer>
+    </div>
+
+    <!-- QR & Room Share Modal -->
+    <dialog id="share-dialog" class="modal">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h3>Join Room <span class="mono" id="modal-room-code"></span></h3>
+          <button id="close-share" class="icon-btn" type="button" aria-label="Close">✕</button>
+        </div>
+        <p class="modal-desc">Scan with any phone camera — opens directly in their browser.</p>
+        <div id="qr-container" class="qr-box"></div>
+        <div class="modal-actions">
+          <button id="copy-link-btn" class="primary-btn" type="button">Copy Invite Link</button>
+          <button id="native-share-btn" class="secondary-btn" type="button">Share…</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Join Code Modal -->
+    <dialog id="join-dialog" class="modal">
+      <form id="join-form" class="modal-card">
+        <div class="modal-head">
+          <h3>Join Room by Code</h3>
+          <button id="close-join" class="icon-btn" type="button" aria-label="Close">✕</button>
+        </div>
+        <input
+          id="join-code-input"
+          class="code-input mono"
+          type="text"
+          placeholder="e.g. A7K9M2"
+          maxlength="12"
+          autocomplete="off"
+          required
+        />
+        <div class="modal-actions">
+          <button type="submit" class="primary-btn">Join Room</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- WebRTC Diagnostics Modal -->
+    <dialog id="diag-dialog" class="modal">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h3>WebRTC / TURN Diagnostics</h3>
+          <button id="close-diag" class="icon-btn" type="button" aria-label="Close">✕</button>
+        </div>
+        <pre id="diag-output" class="mono" style="margin:0;font-size:0.72rem;white-space:pre-wrap;background:var(--surface-2);padding:10px;border-radius:10px;max-height:240px;overflow:auto;"></pre>
+        <div class="modal-actions">
+          <button id="force-turn-btn" class="primary-btn" type="button">Force TURN &amp; Reconnect</button>
+          <button id="refresh-diag-btn" class="secondary-btn" type="button">Refresh</button>
+        </div>
+      </div>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
