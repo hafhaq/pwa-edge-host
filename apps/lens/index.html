@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#090c10" />
+    <meta name="description" content="Instant edge camera decoder for parking signs, foreign menus, and ingredient labels." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Lens" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="192x192" href="/icons/icon-192.png" />
+    <title>Lens — Edge World Decoder</title>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="app-header">
+        <div class="brand">
+          <img class="brand-icon" src="/icons/icon-192.png" alt="Lens icon" width="32" height="32" />
+          <div class="brand-text">
+            <h1>Lens</h1>
+            <p class="subtitle" id="edge-meta">Detecting edge PoP &amp; local clock…</p>
+          </div>
+        </div>
+        <button id="history-btn" class="icon-btn" type="button">History (0)</button>
+      </header>
+
+      <nav class="mode-tabs" aria-label="Decoder mode">
+        <button class="mode-tab active" data-mode="parking" type="button">Parking</button>
+        <button class="mode-tab" data-mode="menu" type="button">Menu</button>
+        <button class="mode-tab" data-mode="ingredients" type="button">Ingredients</button>
+        <button class="mode-tab" data-mode="general" type="button">Anything</button>
+      </nav>
+
+      <!-- Context-aware sub-bar -->
+      <section class="context-bar" id="context-bar">
+        <div id="ctx-parking" class="ctx-panel">
+          <span class="ctx-label">Checking for:</span>
+          <strong id="clock-label">Now</strong>
+        </div>
+
+        <div id="ctx-menu" class="ctx-panel" hidden>
+          <label class="ctx-inline">
+            <span class="ctx-label">Translate into</span>
+            <select id="menu-lang">
+              <option value="English">English</option>
+              <option value="Spanish">Spanish</option>
+              <option value="French">French</option>
+              <option value="Japanese">Japanese</option>
+              <option value="Korean">Korean</option>
+              <option value="Mandarin Chinese">Mandarin</option>
+              <option value="German">German</option>
+              <option value="Arabic">Arabic</option>
+            </select>
+          </label>
+        </div>
+
+        <div id="ctx-ingredients" class="ctx-panel chips-wrap" hidden>
+          <button class="diet-chip" data-diet="Gluten-Free" type="button">Gluten-Free</button>
+          <button class="diet-chip" data-diet="Nut-Free" type="button">Nut-Free</button>
+          <button class="diet-chip" data-diet="Vegan" type="button">Vegan</button>
+          <button class="diet-chip" data-diet="Dairy-Free" type="button">Dairy-Free</button>
+          <button class="diet-chip" data-diet="Halal" type="button">Halal</button>
+          <button class="diet-chip" data-diet="Kosher" type="button">Kosher</button>
+          <button class="diet-chip" data-diet="Shellfish-Free" type="button">Shellfish-Free</button>
+        </div>
+
+        <div id="ctx-general" class="ctx-panel" hidden>
+          <span class="ctx-label">Point at receipts, transit signs, medicine labels, or manuals.</span>
+        </div>
+      </section>
+
+      <main class="stage">
+        <!-- Live camera viewfinder / preview -->
+        <section class="viewfinder-wrap" id="viewfinder-wrap">
+          <video id="camera-video" class="camera-video" playsinline autoplay muted hidden></video>
+          <img id="preview-img" class="preview-img" alt="Captured photo preview" hidden />
+
+          <div class="viewfinder-placeholder" id="viewfinder-placeholder">
+            <div class="vf-badge">EDGE VISION GPU</div>
+            <h2 id="vf-title">Can I park here right now?</h2>
+            <p id="vf-desc">
+              Snap a photo of any confusing multi-sign pole. Cloudflare Edge injects your exact
+              local time &amp; decodes it on an edge GPU in seconds.
+            </p>
+            <button id="start-cam-btn" class="primary-btn" type="button">Open Live Camera</button>
+          </div>
+
+          <div class="scan-overlay" id="scan-overlay" hidden>
+            <div class="spinner"></div>
+            <span id="scan-status">Decoding on nearest Cloudflare GPU…</span>
+          </div>
+        </section>
+
+        <div class="error-banner" id="error-banner" hidden></div>
+
+        <!-- Decoded Result Card -->
+        <section class="result-card" id="result-card" hidden>
+          <div class="verdict-banner" id="verdict-banner">
+            <span class="verdict-pill" id="verdict-pill">INFO</span>
+            <h2 id="result-headline"></h2>
+          </div>
+          <p class="result-summary" id="result-summary"></p>
+
+          <ul class="warning-list" id="warning-list" hidden></ul>
+          <ul class="detail-list" id="detail-list" hidden></ul>
+          <div class="items-grid" id="items-grid" hidden></div>
+
+          <div class="result-footer">
+            <span class="mono" id="result-telemetry"></span>
+            <button id="rescan-btn" class="text-btn" type="button">Scan another</button>
+          </div>
+        </section>
+      </main>
+
+      <footer class="capture-dock">
+        <input
+          id="file-input"
+          type="file"
+          accept="image/*"
+          capture="environment"
+          hidden
+        />
+        <button id="upload-btn" class="side-btn" type="button">Photo</button>
+        <button id="shutter-btn" class="shutter-btn" type="button" aria-label="Capture and decode">
+          <span class="shutter-inner"></span>
+        </button>
+        <button id="cam-toggle-btn" class="side-btn" type="button">Cam</button>
+      </footer>
+    </div>
+
+    <!-- Offline History Modal -->
+    <dialog id="history-dialog" class="modal">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h3>Saved Offline Scans</h3>
+          <button id="close-history" class="icon-btn" type="button">✕</button>
+        </div>
+        <div id="history-list" class="history-list"></div>
+        <div class="modal-actions">
+          <button id="clear-history-btn" class="secondary-btn" type="button">Clear History</button>
+        </div>
+      </div>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
