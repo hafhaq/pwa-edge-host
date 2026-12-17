@@ -67,10 +67,15 @@ function assert(condition, message) {
 }
 
 function isRealPng(filePath) {
-  if (!fs.existsSync(filePath)) {
-    return false;
+  let fd;
+  try {
+    fd = fs.openSync(filePath, 'r');
+  } catch (err) {
+    if (err && typeof err === 'object' && 'code' in err && err.code === 'ENOENT') {
+      return false;
+    }
+    throw err;
   }
-  const fd = fs.openSync(filePath, 'r');
   try {
     const header = Buffer.alloc(8);
     const bytesRead = fs.readSync(fd, header, 0, 8, 0);
