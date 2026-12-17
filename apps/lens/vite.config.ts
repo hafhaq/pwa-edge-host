@@ -29,13 +29,18 @@ function injectSwVersion(): Plugin {
     },
     closeBundle() {
       const swPath = path.join(outDir, 'sw.js');
-      if (!fs.existsSync(swPath)) {
-        return;
+      let source: string;
+      try {
+        source = fs.readFileSync(swPath, 'utf8');
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+          return;
+        }
+        throw err;
       }
       const hash = createHash('sha256');
       collectDistDigest(outDir, outDir, hash);
       const version = hash.digest('hex').slice(0, 12);
-      const source = fs.readFileSync(swPath, 'utf8');
       const updated = source.replaceAll('__SW_CACHE_VERSION__', version);
       fs.writeFileSync(swPath, updated, 'utf8');
     },
