@@ -1,0 +1,20 @@
+{
+  "name": "@pwa-edge-host/lens",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:client": "vite",
+    "dev:worker": "wrangler dev --port 8787",
+    "dev": "node ../../scripts/dev-app.mjs lens",
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.worker.json --noEmit"
+  },
+  "dependencies": {
+    "@pwa-edge-host/pwa-kit": "*",
+    "hono": "^5.0.3"
+  },
+  "devDependencies": {
+    "vite": "^8.4.4"
+  }
+}
