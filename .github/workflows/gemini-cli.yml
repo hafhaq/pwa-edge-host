@@ -1,0 +1,68 @@
+name: Gemini CLI PR Fixer
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  gemini-fix:
+    name: Run @gemini-cli on PR / Issue
+    runs-on: ubuntu-latest
+    if: >
+      github.event_name == 'issue_comment' &&
+      contains(github.event.comment.body, '@gemini-cli') &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Checkout PR branch (if comment is on a PR)
+        if: github.event.issue.pull_request != null
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          gh pr checkout "$PR_NUMBER"
+          git config user.name "gemini-cli[bot]"
+          git config user.email "gemini-cli[bot]@users.noreply.github.com"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Gemini CLI
+        uses: google-github-actions/run-gemini-cli@v0
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_CLI_TRUST_WORKSPACE: "true"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          IS_PR: ${{ github.event.issue.pull_request != null }}
+        with:
+          gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+          prompt: |
+            You were invoked by a repository maintainer on GitHub #${ISSUE_NUMBER} (is_pr=${IS_PR}).
+            User request:
+            ${COMMENT_BODY}
+
+            Instructions:
+            1. Inspect the PR diff / review comments / CodeQL findings using `gh pr view` or `gh api` if this is a PR.
+            2. Make minimal, clean fixes to address the request or review issues.
+            3. Run `npm run typecheck && npm test && npm run build && npm run verify:pwa` to verify.
+            4. If you made code changes on a PR branch, commit and push them to the current branch.
+            5. Post a concise summary reply on #${ISSUE_NUMBER} using `gh issue comment ${ISSUE_NUMBER} --body ...`.
