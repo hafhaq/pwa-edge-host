@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Multi-PWA mobile app host on free-forever Cloudflare Workers (no credit card) with GitHub Environments config and secrets",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "engines": {
     "node": ">=22.0.0"
   },
