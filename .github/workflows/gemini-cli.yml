@@ -55,6 +55,7 @@ jobs:
           IS_PR: ${{ github.event.issue.pull_request != null }}
         with:
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+          gemini_model: gemini-3.1-pro-preview
           prompt: |
             You were invoked by a repository maintainer on GitHub #${ISSUE_NUMBER} (is_pr=${IS_PR}).
             User request:
